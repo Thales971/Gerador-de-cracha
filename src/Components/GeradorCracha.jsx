@@ -1,15 +1,45 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import styles from './GeradorCracha.module.css';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 
 function GeradorCracha() {
-    // 1. Criando os estados para os campos do formulário
     const [nome, setNome] = useState('');
     const [cargo, setCargo] = useState('');
+    const [fotoUrl, setFotoUrl] = useState(null);
+    const [qrPreview, setQrPreview] = useState('');
     const [loading, setLoading] = useState(false);
     const crachaRef = useRef(null);
+
+    useEffect(() => {
+        const text = `${nome || ''}${cargo ? ` - ${cargo}` : ''}`.trim() || 'Visitante';
+        let mounted = true;
+        QRCode.toDataURL(text, { margin: 1, width: 200 })
+            .then((url) => {
+                if (mounted) setQrPreview(url);
+            })
+            .catch((err) => console.error('QR error', err));
+        return () => {
+            mounted = false;
+        };
+    }, [nome, cargo]);
+
+    function handleFileChange(e) {
+        const file = e.target.files && e.target.files[0];
+        if (!file) {
+            setFotoUrl(null);
+            return;
+        }
+        const url = URL.createObjectURL(file);
+        setFotoUrl(url);
+    }
+
+    useEffect(() => {
+        return () => {
+            if (fotoUrl) URL.revokeObjectURL(fotoUrl);
+        };
+    }, [fotoUrl]);
 
     async function handleDownloadPNG() {
         if (!crachaRef.current) return;
@@ -19,7 +49,7 @@ function GeradorCracha() {
             const dataUrl = canvas.toDataURL('image/png');
             const link = document.createElement('a');
             link.href = dataUrl;
-            link.download = `${nome || 'cracha'}.png`;
+            link.download = `${(nome || 'cracha').replace(/\s+/g, '_')}.png`;
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -37,28 +67,23 @@ function GeradorCracha() {
         try {
             const canvas = await html2canvas(crachaRef.current, { scale: 2, useCORS: true });
             const imgData = canvas.toDataURL('image/png');
-
-            // gerar QR com nome e cargo
-            const qrText = `${nome || ''} - ${cargo || ''}`;
-            const qrDataUrl = await QRCode.toDataURL(qrText || 'Visitante');
+            const qrText = `${nome || ''} - ${cargo || ''}`.trim() || 'Visitante';
+            const qrDataUrl = await QRCode.toDataURL(qrText);
 
             const doc = new jsPDF({ unit: 'mm', format: 'a4' });
             const pageWidth = doc.internal.pageSize.getWidth();
-
-            // ajustar imagem do crachá no PDF (largura fixa em mm)
             const imgWidth = 90; // mm
             const imgHeight = (canvas.height * imgWidth) / canvas.width;
             const x = (pageWidth - imgWidth) / 2;
             const y = 20;
             doc.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
 
-            // colocar QR abaixo/à direita
             const qrSize = 30; // mm
             const qrX = pageWidth - qrSize - 20;
             const qrY = y + imgHeight + 10;
             doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
 
-            doc.save(`${nome || 'crachá'}.pdf`);
+            doc.save(`${(nome || 'cracha').replace(/\s+/g, '_')}.pdf`);
         } catch (err) {
             console.error(err);
             alert('Erro ao gerar PDF');
@@ -69,7 +94,6 @@ function GeradorCracha() {
 
     return (
         <div className={styles.painel}>
-            {/* Lado Esquerdo: Formulário */}
             <div className={styles.formulario}>
                 <h2>Configurações</h2>
 
@@ -89,12 +113,15 @@ function GeradorCracha() {
                     onChange={(e) => setCargo(e.target.value)}
                 />
 
-                {/* Botão que zera os estados e limpa os campos */}
+                <label>Foto (opcional):</label>
+                <input type='file' accept='image/*' onChange={handleFileChange} />
+
                 <button
                     type='button'
                     onClick={() => {
                         setNome('');
                         setCargo('');
+                        setFotoUrl(null);
                     }}>
                     Limpar Tudo
                 </button>
@@ -108,7 +135,6 @@ function GeradorCracha() {
                 </button>
             </div>
 
-            {/* Lado Direito: O Crachá Físico */}
             <div className={styles.areaCracha}>
                 <div className={styles.cracha} ref={crachaRef}>
                     <div className={styles.topo}>
@@ -117,10 +143,8 @@ function GeradorCracha() {
                     </div>
 
                     <div className={styles.corpo}>
-                        {/* O nome digitado aparece aqui na hora! */}
+                        {fotoUrl ? <img src={fotoUrl} alt='foto' className={styles.foto} /> : null}
                         <h1 className={styles.nomeExibido}>{nome || 'SEU NOME AQUI'}</h1>
-
-                        {/* O cargo digitado aparece aqui na hora! */}
                         <p className={styles.cargoExibido}>{cargo || 'Cargo ou Empresa'}</p>
                     </div>
 
@@ -132,6 +156,10 @@ function GeradorCracha() {
                         }}>
                         <span>VISITANTE</span>
                     </div>
+
+                    {qrPreview ? (
+                        <img src={qrPreview} alt='qr' className={styles.qrPreview} />
+                    ) : null}
                 </div>
             </div>
         </div>
